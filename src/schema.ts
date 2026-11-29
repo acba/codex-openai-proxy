@@ -58,7 +58,8 @@ function actualType(value: unknown) {
   return typeof value;
 }
 
-function typeMatches(value: unknown, expected: string) {
+function typeMatches(value: unknown, expected: string | string[]): boolean {
+  if (Array.isArray(expected)) return expected.some((item) => typeMatches(value, item));
   if (expected === "object") return typeof value === "object" && value !== null && !Array.isArray(value);
   if (expected === "array") return Array.isArray(value);
   if (expected === "integer") return typeof value === "number" && Number.isInteger(value);
@@ -73,10 +74,10 @@ function validateValue(value: unknown, schema: OpenAIJsonSchema, path = "$") {
   }
   if (schema.type && !typeMatches(value, schema.type)) {
     throw outputError(
-      `Model output at ${path} must be ${schema.type}, received ${actualType(value)}`,
+      `Model output at ${path} must be ${Array.isArray(schema.type) ? schema.type.join("|") : schema.type}, received ${actualType(value)}`,
     );
   }
-  if (schema.type === "object") {
+  if (typeMatches(value, "object") && (schema.properties || schema.required || schema.additionalProperties === false)) {
     const object = value as Record<string, unknown>;
     for (const required of schema.required ?? []) {
       if (!(required in object)) throw outputError(`Model output is missing required field ${path}.${required}`);
@@ -92,7 +93,7 @@ function validateValue(value: unknown, schema: OpenAIJsonSchema, path = "$") {
       if (key in object) validateValue(object[key], child, `${path}.${key}`);
     }
   }
-  if (schema.type === "array" && schema.items) {
+  if (typeMatches(value, "array") && schema.items) {
     (value as unknown[]).forEach((item, index) => validateValue(item, schema.items!, `${path}[${index}]`));
   }
 }
